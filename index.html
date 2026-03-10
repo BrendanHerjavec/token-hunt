@@ -661,12 +661,23 @@ function processJsonl(raw){
   if(launchQueue.length===0){
     try{
       const data=JSON.parse(raw);
-      const arr=Array.isArray(data)?data:(data?.sessions||data?.data||[]);
+      const arr=Array.isArray(data)?data:(data?.daily||data?.sessions||data?.data||[]);
       if(Array.isArray(arr)&&arr.length>0){
         arr.forEach(row=>{
-          const tokens=row.totalTokens||row.total_tokens||row.tokens||row.input_tokens||1000;
-          const prof=detectModel(row.model);
-          launchQueue.push({profile:prof, tokens, snippet:row.session||row.title||row.date||''});
+          // If row has modelBreakdowns, create a disc per model
+          if(Array.isArray(row.modelBreakdowns)&&row.modelBreakdowns.length>0){
+            row.modelBreakdowns.forEach(mb=>{
+              const tokens=mb.totalTokens||((mb.inputTokens||mb.input_tokens||0)+(mb.outputTokens||mb.output_tokens||0)+(mb.cacheCreationTokens||mb.cache_creation_input_tokens||0)+(mb.cacheReadTokens||mb.cache_read_input_tokens||0));
+              if(tokens>0){
+                const prof=detectModel(mb.modelName||mb.model);
+                launchQueue.push({profile:prof, tokens, snippet:row.date||row.session||row.title||''});
+              }
+            });
+          } else {
+            const tokens=row.totalTokens||row.total_tokens||row.tokens||((row.inputTokens||row.input_tokens||0)+(row.outputTokens||row.output_tokens||0)+(row.cacheCreationTokens||0)+(row.cacheReadTokens||0))||1000;
+            const prof=detectModel(row.model||row.modelName||(row.modelsUsed&&row.modelsUsed[0])||'');
+            launchQueue.push({profile:prof, tokens, snippet:row.session||row.title||row.date||''});
+          }
         });
       }
     }catch(e){}
@@ -692,7 +703,7 @@ function processJsonl(raw){
     return;
   }
 
-  importStatus(`✓ Loaded ${launchQueue.length} token exchanges from ${assistantMsgs} messages — launching!`,'ok');
+  importStatus(`✓ Loaded ${launchQueue.length} token entries — launching!`,'ok');
   mode='import';
   setTimeout(()=>beginGame(),600);
 }
